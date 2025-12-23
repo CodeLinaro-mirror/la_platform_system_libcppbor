@@ -26,11 +26,11 @@
 using std::string;
 using std::vector;
 
-#ifndef __TRUSTY__
+#if defined(__ANDROID__) && !defined(__TRUSTY__)
 #include <android-base/logging.h>
 #define LOG_TAG "CppBor"
 #else
-#define CHECK(x) (void)(x)
+#define CHECK(x) if (!(x)) __builtin_trap()
 #endif
 
 namespace cppbor {
@@ -251,9 +251,9 @@ bool prettyPrintInternal(const Item* item, string& out, size_t indent, size_t ma
                     out.append(buf);
                     break;
 #else
-#ifndef __TRUSTY__
+#if defined(__ANDROID__) && !defined(__TRUSTY__)
                     LOG(ERROR) << "float not supported for this platform.";
-#endif // __TRUSTY__
+#endif // defined(__ANDROID__) && !defined(__TRUSTY__)
                     return false;
 #endif // __STDC_IEC_559__ || FLT_MANT_DIG == 24 || __FLT_MANT_DIG__ == 24
                 case DOUBLE:
@@ -262,15 +262,15 @@ bool prettyPrintInternal(const Item* item, string& out, size_t indent, size_t ma
                     out.append(buf);
                     break;
 #else
-#ifndef __TRUSTY__
+#if defined(__ANDROID__) && !defined(__TRUSTY__)
                     LOG(ERROR) << "double not supported for this platform.";
-#endif  // __TRUSTY__
+#endif  // defined(__ANDROID__) && !defined(__TRUSTY__)
                     return false;
 #endif  // __STDC_IEC_559__ || DBL_MANT_DIG == 53 || __DBL_MANT_DIG__ == 53
                 default:
-#ifndef __TRUSTY__
+#if defined(__ANDROID__) && !defined(__TRUSTY__)
                     LOG(ERROR) << "Only boolean/null/float/double is implemented for SIMPLE";
-#endif  // __TRUSTY__
+#endif  // defined(__ANDROID__) && !defined(__TRUSTY__)
                     return false;
             }
             break;
@@ -640,9 +640,9 @@ string prettyPrint(const vector<uint8_t>& encodedCbor, size_t maxBStrSize,
                    const vector<string>& mapKeysToNotPrint) {
     auto [item, _, message] = parse(encodedCbor);
     if (item == nullptr) {
-#ifndef __TRUSTY__
+#if defined(__ANDROID__) && !defined(__TRUSTY__)
         LOG(ERROR) << "Data to pretty print is not valid CBOR: " << message;
-#endif  // __TRUSTY__
+#endif  // defined(__ANDROID__) && !defined(__TRUSTY__)
         return "";
     }
 

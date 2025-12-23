@@ -29,11 +29,11 @@
 
 #include "cppbor.h"
 
-#ifndef __TRUSTY__
+#if defined(__ANDROID__) && !defined(__TRUSTY__)
 #include <android-base/logging.h>
 #define LOG_TAG "CppBor"
 #else
-#define CHECK(x) (void)(x)
+#define CHECK(x) if (!(x)) __builtin_trap()
 #endif
 
 namespace cppbor {
@@ -194,9 +194,9 @@ class IncompleteBstr : public Bstr, public IncompleteItem {
             mValue.insert(mValue.end(), item->asBstr()->moveValue().begin(),
                           item->asBstr()->moveValue().end());
         } else {
-#ifndef __TRUSTY__
+#if defined(__ANDROID__) && !defined(__TRUSTY__)
             LOG(FATAL) << "Should not happen: Expected BSTR";
-#endif  // __TRUSTY__
+#endif  // defined(__ANDROID__) && !defined(__TRUSTY__)
         }
     }
 
@@ -214,9 +214,9 @@ class IncompleteTstr : public Tstr, public IncompleteItem {
         if (item->type() == TSTR) {
             ss << item->asTstr()->moveValue();
         } else {
-#ifndef __TRUSTY__
+#if defined(__ANDROID__) && !defined(__TRUSTY__)
             LOG(FATAL) << "Should not happen: Expected TSTR";
-#endif  // __TRUSTY__
+#endif  // defined(__ANDROID__) && !defined(__TRUSTY__)
         }
     }
 

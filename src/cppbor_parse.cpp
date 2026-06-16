@@ -40,7 +40,11 @@ namespace cppbor {
 
 namespace {
 
+#if defined(__TRUSTY__)
+const unsigned kMaxParseDepth = 16;
+#else
 const unsigned kMaxParseDepth = 1000;
+#endif
 const size_t kMaxReserveSize = 8192;
 
 std::string insufficientLengthString(size_t bytesNeeded, size_t bytesAvail,

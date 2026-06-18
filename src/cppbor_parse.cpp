@@ -33,15 +33,21 @@
 #include <android-base/logging.h>
 #define LOG_TAG "CppBor"
 #else
-#define CHECK(x) if (!(x)) __builtin_trap()
+#define CHECK(x) \
+    if (!(x)) __builtin_trap()
 #endif
 
 namespace cppbor {
 
 namespace {
 
+#if defined(__TRUSTY__)
+const unsigned kMaxParseDepth = 16;
+#else
 const unsigned kMaxParseDepth = 1000;
+#endif
 const size_t kMaxReserveSize = 8192;
+const unsigned kMaxParseItems = 2000;
 
 std::string insufficientLengthString(size_t bytesNeeded, size_t bytesAvail,
                                      const std::string& type) {
@@ -69,7 +75,7 @@ std::tuple<bool, uint64_t, const uint8_t*> parseLength(const uint8_t* pos, const
 
 std::tuple<const uint8_t*, ParseClient*> parseRecursively(const uint8_t* begin, const uint8_t* end,
                                                           bool emitViews, ParseClient* parseClient,
-                                                          unsigned depth);
+                                                          unsigned depth, unsigned& parseItemCount);
 
 std::tuple<const uint8_t*, ParseClient*> handleUint(uint64_t value, const uint8_t* hdrBegin,
                                                     const uint8_t* hdrEnd,
@@ -149,7 +155,7 @@ std::tuple<const uint8_t*, ParseClient*> handleString(uint64_t length, const uin
 std::tuple<const uint8_t*, ParseClient*> handleIncompleteString(
         std::unique_ptr<Item> item, const uint8_t* hdrBegin, const uint8_t* valueBegin,
         const uint8_t* end, const std::string& errLabel, bool emitViews, ParseClient* parseClient,
-        unsigned depth) {
+        unsigned depth, unsigned& parseItemCount) {
     parseClient =
             parseClient->item(item, hdrBegin, valueBegin, valueBegin /* don't know the end yet */);
     if (!parseClient) return {hdrBegin, nullptr};
@@ -165,7 +171,8 @@ std::tuple<const uint8_t*, ParseClient*> handleIncompleteString(
             ++pos;
             break;
         }
-        std::tie(pos, parseClient) = parseRecursively(pos, end, emitViews, parseClient, depth + 1);
+        std::tie(pos, parseClient) =
+                parseRecursively(pos, end, emitViews, parseClient, depth + 1, parseItemCount);
         if (!parseClient) return {hdrBegin, nullptr};
     }
     if (!parseClient) return {hdrBegin, nullptr};
@@ -325,7 +332,8 @@ std::tuple<const uint8_t*, ParseClient*> handleEntries(std::optional<size_t> ent
                                                        const uint8_t* hdrBegin, const uint8_t* pos,
                                                        const uint8_t* end,
                                                        const std::string& typeName, bool emitViews,
-                                                       ParseClient* parseClient, unsigned depth) {
+                                                       ParseClient* parseClient, unsigned depth,
+                                                       unsigned& parseItemCount) {
     while (entryCount.value_or(1) > 0) {
         if (entryCount.has_value()) {
             --*entryCount;
@@ -339,7 +347,8 @@ std::tuple<const uint8_t*, ParseClient*> handleEntries(std::optional<size_t> ent
             ++pos;
             break;
         }
-        std::tie(pos, parseClient) = parseRecursively(pos, end, emitViews, parseClient, depth + 1);
+        std::tie(pos, parseClient) =
+                parseRecursively(pos, end, emitViews, parseClient, depth + 1, parseItemCount);
         if (!parseClient) return {hdrBegin, nullptr};
     }
     return {pos, parseClient};
@@ -348,14 +357,14 @@ std::tuple<const uint8_t*, ParseClient*> handleEntries(std::optional<size_t> ent
 std::tuple<const uint8_t*, ParseClient*> handleCompound(
         std::unique_ptr<Item> item, std::optional<uint64_t> entryCount, const uint8_t* hdrBegin,
         const uint8_t* valueBegin, const uint8_t* end, const std::string& typeName, bool emitViews,
-        ParseClient* parseClient, unsigned depth) {
+        ParseClient* parseClient, unsigned depth, unsigned& parseItemCount) {
     parseClient =
             parseClient->item(item, hdrBegin, valueBegin, valueBegin /* don't know the end yet */);
     if (!parseClient) return {hdrBegin, nullptr};
 
     const uint8_t* pos;
     std::tie(pos, parseClient) = handleEntries(entryCount, hdrBegin, valueBegin, end, typeName,
-                                               emitViews, parseClient, depth);
+                                               emitViews, parseClient, depth, parseItemCount);
     if (!parseClient) return {hdrBegin, nullptr};
 
     return {pos, parseClient->itemEnd(item, hdrBegin, valueBegin, pos)};
@@ -363,7 +372,8 @@ std::tuple<const uint8_t*, ParseClient*> handleCompound(
 
 std::tuple<const uint8_t*, ParseClient*> parseRecursively(const uint8_t* begin, const uint8_t* end,
                                                           bool emitViews, ParseClient* parseClient,
-                                                          unsigned depth) {
+                                                          unsigned depth,
+                                                          unsigned& parseItemCount) {
     if (begin == end) {
         parseClient->error(
                 begin, "Input buffer is empty. Begin and end cannot point to the same location.");
@@ -378,6 +388,15 @@ std::tuple<const uint8_t*, ParseClient*> parseRecursively(const uint8_t* begin, 
                                    std::to_string(kMaxParseDepth) + " levels.");
         return {begin, nullptr};
     }
+
+    if (parseItemCount >= kMaxParseItems) {
+        parseClient->error(begin,
+                           "Max item count reached. Cannot parse CBOR structures with more "
+                           "than " +
+                                   std::to_string(kMaxParseItems) + " items.");
+        return {begin, nullptr};
+    }
+    ++parseItemCount;
 
     const uint8_t* pos = begin;
 
@@ -438,7 +457,8 @@ std::tuple<const uint8_t*, ParseClient*> parseRecursively(const uint8_t* begin, 
         case BSTR:
             if (!addlData.has_value()) {
                 return handleIncompleteString(std::make_unique<IncompleteBstr>(), begin, pos, end,
-                                              "byte string", emitViews, parseClient, depth);
+                                              "byte string", emitViews, parseClient, depth,
+                                              parseItemCount);
             } else if (emitViews) {
                 return handleString<ViewBstr>(*addlData, begin, pos, end, "byte string",
                                               parseClient);
@@ -449,7 +469,8 @@ std::tuple<const uint8_t*, ParseClient*> parseRecursively(const uint8_t* begin, 
         case TSTR:
             if (!addlData.has_value()) {
                 return handleIncompleteString(std::make_unique<IncompleteTstr>(), begin, pos, end,
-                                              "text string", emitViews, parseClient, depth);
+                                              "text string", emitViews, parseClient, depth,
+                                              parseItemCount);
             } else if (emitViews) {
                 return handleString<ViewTstr>(*addlData, begin, pos, end, "text string",
                                               parseClient);
@@ -459,16 +480,16 @@ std::tuple<const uint8_t*, ParseClient*> parseRecursively(const uint8_t* begin, 
 
         case ARRAY:
             return handleCompound(std::make_unique<IncompleteArray>(addlData), addlData, begin, pos,
-                                  end, "array", emitViews, parseClient, depth);
+                                  end, "array", emitViews, parseClient, depth, parseItemCount);
 
         case MAP:
             return handleCompound(std::make_unique<IncompleteMap>(addlData),
                                   addlData.has_value() ? *addlData * 2 : addlData, begin, pos, end,
-                                  "map", emitViews, parseClient, depth);
+                                  "map", emitViews, parseClient, depth, parseItemCount);
 
         case SEMANTIC:
             return handleCompound(std::make_unique<IncompleteSemanticTag>(*addlData), 1, begin, pos,
-                                  end, "semantic", emitViews, parseClient, depth);
+                                  end, "semantic", emitViews, parseClient, depth, parseItemCount);
 
         case SIMPLE:
             switch (tagInt) {
@@ -584,7 +605,8 @@ class FullParseClient : public ParseClient {
 }  // anonymous namespace
 
 void parse(const uint8_t* begin, const uint8_t* end, ParseClient* parseClient) {
-    parseRecursively(begin, end, false, parseClient, 0);
+    unsigned parseItemCount = 0;
+    parseRecursively(begin, end, false, parseClient, 0, parseItemCount);
 }
 
 std::tuple<std::unique_ptr<Item> /* result */, const uint8_t* /* newPos */,
@@ -596,7 +618,8 @@ parse(const uint8_t* begin, const uint8_t* end) {
 }
 
 void parseWithViews(const uint8_t* begin, const uint8_t* end, ParseClient* parseClient) {
-    parseRecursively(begin, end, true, parseClient, 0);
+    unsigned parseItemCount = 0;
+    parseRecursively(begin, end, true, parseClient, 0, parseItemCount);
 }
 
 std::tuple<std::unique_ptr<Item> /* result */, const uint8_t* /* newPos */,

@@ -1606,6 +1606,30 @@ TEST(StreamParseTest, DisallowDepth1001) {
     parse(data.data(), data.data() + data.size(), &mpc);
 }
 
+TEST(StreamParseTest, AllowMaxParseItems) {
+    std::vector<uint8_t> data{0x99, 0x07, 0xCF};
+    data.insert(data.end(), 1999, 0x00);
+
+    MockParseClient mpc;
+    EXPECT_CALL(mpc, item).Times(2000).WillRepeatedly(Return(&mpc));
+    EXPECT_CALL(mpc, itemEnd).Times(1).WillRepeatedly(Return(&mpc));
+    EXPECT_CALL(mpc, error(_, _)).Times(0);
+
+    parse(data.data(), data.data() + data.size(), &mpc);
+}
+
+TEST(StreamParseTest, DisallowMaxParseItems) {
+    std::vector<uint8_t> data{0x99, 0x07, 0xD0};
+    data.insert(data.end(), 2000, 0x00);
+
+    MockParseClient mpc;
+    EXPECT_CALL(mpc, item).Times(2000).WillRepeatedly(Return(&mpc));
+    EXPECT_CALL(mpc, itemEnd).Times(0);
+    EXPECT_CALL(mpc, error(_, StartsWith("Max item count reached"))).Times(1);
+
+    parse(data.data(), data.data() + data.size(), &mpc);
+}
+
 TEST(FullParserTest, Uint) {
     Uint val(10);
 

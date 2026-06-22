@@ -43,11 +43,12 @@ namespace {
 
 #if defined(__TRUSTY__)
 const unsigned kMaxParseDepth = 16;
+const unsigned kMaxParseItems = 2000;
 #else
 const unsigned kMaxParseDepth = 1000;
+const unsigned kMaxParseItems = 100000;
 #endif
 const size_t kMaxReserveSize = 8192;
-const unsigned kMaxParseItems = 2000;
 
 std::string insufficientLengthString(size_t bytesNeeded, size_t bytesAvail,
                                      const std::string& type) {

@@ -1607,11 +1607,11 @@ TEST(StreamParseTest, DisallowDepth1001) {
 }
 
 TEST(StreamParseTest, AllowMaxParseItems) {
-    std::vector<uint8_t> data{0x99, 0x07, 0xCF};
-    data.insert(data.end(), 1999, 0x00);
+    std::vector<uint8_t> data{0x9A, 0x00, 0x01, 0x86, 0x9F};
+    data.insert(data.end(), 99999, 0x00);
 
     MockParseClient mpc;
-    EXPECT_CALL(mpc, item).Times(2000).WillRepeatedly(Return(&mpc));
+    EXPECT_CALL(mpc, item).Times(100000).WillRepeatedly(Return(&mpc));
     EXPECT_CALL(mpc, itemEnd).Times(1).WillRepeatedly(Return(&mpc));
     EXPECT_CALL(mpc, error(_, _)).Times(0);
 
@@ -1619,11 +1619,11 @@ TEST(StreamParseTest, AllowMaxParseItems) {
 }
 
 TEST(StreamParseTest, DisallowMaxParseItems) {
-    std::vector<uint8_t> data{0x99, 0x07, 0xD0};
-    data.insert(data.end(), 2000, 0x00);
+    std::vector<uint8_t> data{0x9A, 0x00, 0x01, 0x86, 0xA0};
+    data.insert(data.end(), 100000, 0x00);
 
     MockParseClient mpc;
-    EXPECT_CALL(mpc, item).Times(2000).WillRepeatedly(Return(&mpc));
+    EXPECT_CALL(mpc, item).Times(100000).WillRepeatedly(Return(&mpc));
     EXPECT_CALL(mpc, itemEnd).Times(0);
     EXPECT_CALL(mpc, error(_, StartsWith("Max item count reached"))).Times(1);
 
